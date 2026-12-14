@@ -1,0 +1,43 @@
+services:
+  engineer:
+    build:
+      context: ./docker/fullstack
+      dockerfile: Dockerfile
+    image: engineer-fullstack:latest
+    container_name: engineer
+    working_dir: /workspace
+    init: true
+    stdin_open: true
+    tty: true
+    volumes:
+      - ./workspace/projects:/workspace/projects
+      - ./workspace/screenshots:/workspace/screenshots
+      - engineer-codex-auth:/home/engineer/.codex
+      - engineer-gh-auth:/home/engineer/.config/gh
+    restart: unless-stopped
+    networks:
+      - agent-network
+
+  browser:
+    build:
+      context: ./docker/browser
+      dockerfile: Dockerfile
+    image: browser:latest
+    container_name: browser
+    working_dir: /workspace/screenshots
+    init: true
+    volumes:
+      - ./workspace/screenshots:/workspace/screenshots
+    restart: unless-stopped
+    networks:
+      - agent-network
+
+networks:
+  agent-network:
+    driver: bridge
+
+volumes:
+  engineer-gh-auth:
+    external: true
+  engineer-codex-auth:
+    external: true

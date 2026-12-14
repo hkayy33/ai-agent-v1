@@ -1,0 +1,79 @@
+name: Repository CI
+
+on:
+  workflow_call:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check shell syntax
+        run: |
+          for file in scripts/*.sh scripts/host/*.sh; do
+            bash -n "$file"
+          done
+      - name: Validate Compose configuration
+        run: docker compose -f compose.yaml config --quiet
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Scan for secrets
+        run: >-
+          docker run --rm --volume "$GITHUB_WORKSPACE:/repo:ro"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb
+          dir --redact --no-banner /repo
+
+  build-images-pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build base image
+        run: docker build --tag base-env:latest docker/base
+      - name: Build browser image
+        run: docker build --tag browser:latest docker/browser
+      - name: Build fullstack image
+        run: docker build --tag engineer-fullstack:latest docker/fullstack
+
+  build-images-main:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Log in to GHCR
+        run: echo "${GITHUB_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build base image
+        run: |
+          docker build --tag base-env:latest docker/base
+          docker tag base-env:latest "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ai-agent-v1-base:latest"
+          docker push "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ai-agent-v1-base:latest"
+      - name: Build and push browser image
+        run: |
+          docker build --tag browser:latest docker/browser
+          docker tag browser:latest "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ai-agent-v1-browser:latest"
+          docker push "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ai-agent-v1-browser:latest"
+      - name: Build and push fullstack image
+        run: |
+          docker build --tag engineer-fullstack:latest docker/fullstack
+          docker tag engineer-fullstack:latest "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ai-agent-v1-fullstack:latest"
+          docker push "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ai-agent-v1-fullstack:latest"
